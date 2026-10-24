@@ -1,0 +1,12 @@
+*.iml
+.gradle/
+.kotlin/
+local.properties
+/.idea/
+/build/
+/app/build/
+*.apk
+*.jks
+*.keystore
+# Contains Nextcloud credentials – never commit
+/config/screensaver.properties

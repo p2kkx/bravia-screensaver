@@ -1,0 +1,17 @@
+# Copy to config/screensaver.properties (gitignored) before building – it is baked into the APK.
+# Alternatively push it to the TV at runtime (overrides the baked-in one):
+#   adb push config/screensaver.properties /sdcard/Android/data/io.github.p2kkx.braviascreensaver/files/
+
+# Nextcloud base URL (without /remote.php/...)
+serverUrl=https://cloud.example.com
+# Login name and an app password (Nextcloud: Settings > Security > "Create new app password")
+user=alex
+appPassword=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
+# Folder relative to your Nextcloud root
+folder=Photos/TV
+# Seconds per image
+intervalSeconds=20
+# Also include subfolders
+recursive=false
+# Random order (otherwise sorted by name)
+shuffle=true
