@@ -1,6 +1,5 @@
 package io.github.p2kkx.braviascreensaver
 
-import java.util.Properties
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,42 +29,50 @@ class ParsingTest {
 
     @Test
     fun `config splits share link and applies defaults`() {
-        val config = Config.parse(Properties().apply {
-            setProperty("shareUrl", "https://cloud.example.com/nextcloud/index.php/s/AbC123/")
-            setProperty("sharePassword", "secret")
-            setProperty("folder", "/Photos/TV/")
-            setProperty("scaleMode", "scrollFill")
-        })
-        assertEquals(listOf(Share("https://cloud.example.com/nextcloud", "AbC123", "secret", "Photos/TV")), config.shares)
+        val config = Config.parse(
+            """
+            shares:
+              - url: https://cloud.example.com/nextcloud/index.php/s/AbC123/
+                password: "0123"
+                folder: /Photos/TV/
+            scaleMode: scrollFill
+            """.trimIndent(),
+        )
+        assertEquals(listOf(Share("https://cloud.example.com/nextcloud", "AbC123", "0123", "Photos/TV")), config.shares)
         assertEquals(20L, config.intervalSeconds)
         assertEquals(Shuffle.FOLDER, config.shuffle)
         assertEquals(ScaleMode.SCROLL_FILL, config.scaleMode)
     }
 
     @Test
-    fun `numbered shares are read in numeric order`() {
-        val config = Config.parse(Properties().apply {
-            setProperty("shareUrl.10", "https://b.example.com/s/Ten")
-            setProperty("shareUrl.2", "https://a.example.com/s/Two")
-            setProperty("folder.2", "Urlaub")
-            setProperty("shareUrl", "https://a.example.com/s/Base")
-            setProperty("shuffle", "true")
-        })
-        assertEquals(Shuffle.ALL, config.shuffle)
-        assertEquals(listOf("Base", "Two", "Ten"), config.shares.map { it.token })
-        assertEquals("Urlaub", config.shares[1].folder)
+    fun `list of shares, folders expand to entries, yaml booleans`() {
+        val config = Config.parse(
+            """
+            shares:
+              - url: https://a.example.com/s/One
+                folders: [Urlaub, Wandern]
+              - url: https://b.example.com/s/Two
+            intervalSeconds: 30
+            shuffle: true
+            recursive: true
+            """.trimIndent(),
+        )
+        assertEquals(listOf("One/Urlaub", "One/Wandern", "Two/"), config.shares.map { "${it.token}/${it.folder}" })
         assertEquals("", config.shares[2].password)
+        assertEquals(30L, config.intervalSeconds)
+        assertEquals(Shuffle.ALL, config.shuffle)
+        assertTrue(config.recursive)
         assertEquals(ScaleMode.ZOOM_SCROLL_FILL, config.scaleMode)
         assertEquals(0.25, config.zoomTimeRatio, 0.0)
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun `non-share url is rejected`() {
-        Config.parse(Properties().apply { setProperty("shareUrl", "https://cloud.example.com/apps/files") })
+        Config.parse("shares:\n  - url: https://cloud.example.com/apps/files")
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun `config without any share is rejected`() {
-        Config.parse(Properties().apply { setProperty("intervalSeconds", "10") })
+        Config.parse("intervalSeconds: 10")
     }
 }

@@ -1,0 +1,25 @@
+# Copy to config/screensaver.yaml (gitignored) before building – it is baked into the APK.
+# Alternatively push it to the TV at runtime (overrides the baked-in one):
+#   adb push config/screensaver.yaml /sdcard/Android/data/io.github.p2kkx.braviascreensaver/files/
+
+# Public share links (Nextcloud: Share > "Share link", permission "View only").
+# Put passwords in quotes, so YAML keeps them as text exactly.
+shares:
+  - url: https://cloud.example.com/s/AbCdEfGhIjKlMnO
+    password: "secret"
+  - url: https://cloud.example.com/s/ZyXwVuTsRqPoNmL   # no password
+    folders: [Urlaub, Wandern]                        # only these subfolders (or `folder: Urlaub`)
+
+# Seconds per image
+intervalSeconds: 30
+# Also include subfolders
+recursive: false
+# folder = random share/folder, all its images shuffled, then the next one
+# true = all images mixed, false = config order, sorted by name
+shuffle: folder
+# fit = whole image with black bars, fill = fill the screen (crops),
+# scrollFill = fill the screen and pan slowly over the cropped part during the interval,
+# zoomScrollFill = first the whole image, then zoom into one edge and pan like scrollFill
+scaleMode: zoomScrollFill
+# zoomScrollFill: share of the interval the whole image is shown before zooming in
+zoomTimeRatio: 0.25

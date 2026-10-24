@@ -9,6 +9,7 @@ local.properties
 *.jks
 *.keystore
 # Contains Nextcloud credentials – never commit
+/config/screensaver.yaml
 /config/screensaver.properties
 .*.swp
 *~

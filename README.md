@@ -12,15 +12,15 @@ upright per EXIF on the TV.
 ## Configuration (no typing on the remote)
 
 ```bash
-cp config/screensaver.properties.example config/screensaver.properties
-# fill in shareUrl (Nextcloud: Share > Share link, "View only") and sharePassword
+cp config/screensaver.yaml.example config/screensaver.yaml
+# list your share links (Nextcloud: Share > Share link, "View only") under `shares:`
 ```
 
 The file is gitignored and **baked into the APK** at build time. Optionally, a file pushed via
 adb overrides it at runtime, with no rebuild needed (open the app once first so the folder exists):
 
 ```bash
-adb push config/screensaver.properties /sdcard/Android/data/io.github.p2kkx.braviascreensaver/files/
+adb push config/screensaver.yaml /sdcard/Android/data/io.github.p2kkx.braviascreensaver/files/
 ```
 
 ## Build & install
@@ -53,7 +53,7 @@ Test it right away: `adb shell am start -n com.android.systemui/.Somnambulator`,
 
 To undo: `adb shell settings put secure screensaver_components com.google.android.apps.tv.dreamx/.service.Backdrop`
 
-## Options (`screensaver.properties`)
+## Options (`screensaver.yaml`)
 
 | Key | Default | |
 |---|---|---|
@@ -62,4 +62,4 @@ To undo: `adb shell settings put secure screensaver_components com.google.androi
 | `recursive` | false | Include subfolders |
 | `scaleMode` | zoomScrollFill | `fit` = whole image, `fill` = fill the screen (crops), `scrollFill` = fill the screen and pan slowly over the cropped part once per interval, `zoomScrollFill` = whole image first, then zoom into one edge and pan like `scrollFill` |
 | `zoomTimeRatio` | 0.25 | `zoomScrollFill`: share of the interval the whole image is shown before the zoom (~2.5 s) and the pan |
-| `shareUrl.N` / `sharePassword.N` / `folder.N` | | More shares (N = 2, 3, …), see `shuffle` for how they are combined |
+| `shares` | | List of `url`, optional `password` (quoted), optional `folder: X` or `folders: [X, Y]` – see `shuffle` for how they are combined |

@@ -15,10 +15,10 @@ android {
         versionName = "0.1.0"
     }
 
-    // config/screensaver.properties (gitignored, holds the credentials) is packaged as an asset,
+    // config/screensaver.yaml (gitignored, holds the credentials) is packaged as an asset,
     // so nothing has to be typed on the TV remote.
     sourceSets["main"].assets.srcDir("$rootDir/config")
-    androidResources.ignoreAssetsPattern = "!*.example:!.*:!*~"
+    androidResources.ignoreAssetsPattern = "!*.example:!*.properties:!.*:!*~"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -33,5 +33,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("org.snakeyaml:snakeyaml-engine:2.7")
     testImplementation("junit:junit:4.13.2")
 }

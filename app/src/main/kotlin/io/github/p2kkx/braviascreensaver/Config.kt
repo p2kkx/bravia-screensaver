@@ -1,13 +1,13 @@
 package io.github.p2kkx.braviascreensaver
 
 import android.content.Context
-import java.util.Properties
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
 
-const val CONFIG_FILE_NAME = "screensaver.properties"
+const val CONFIG_FILE_NAME = "screensaver.yaml"
 
 /** `https://host[/sub]/s/<token>`, also the `index.php/s/` variant. */
 private val SHARE_LINK = Regex("""(https?://.+?)(?:/index\.php)?/s/([A-Za-z0-9]+)""")
-private val SHARE_URL_KEY = Regex("""shareUrl(\.\d+)?""")
 
 /** One public share link (optionally narrowed to a subfolder) to take images from. */
 data class Share(
@@ -52,63 +52,75 @@ data class Config(
 ) {
     companion object {
         /**
-         * Shares are `shareUrl` / `sharePassword` / `folder`, plus any number of numbered ones
-         * (`shareUrl.2`, `sharePassword.2`, `folder.2`, …) – the same link may appear several
-         * times with different folders.
+         * Parses the YAML config, e.g.
+         * ```
+         * shares:
+         *   - url: https://cloud.example.com/s/AbC123
+         *     password: "secret"
+         *     folders: [Urlaub, Wandern]   # or `folder: Urlaub`, or none = whole share
+         * intervalSeconds: 30
+         * ```
+         * Each folder of a share becomes its own [Share] entry (shuffle unit for [Shuffle.FOLDER]).
          */
-        fun parse(props: Properties): Config {
-            fun optional(key: String) = props.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+        fun parse(yaml: String): Config {
+            val root = Load(LoadSettings.builder().build()).loadFromString(yaml) as? Map<*, *>
+                ?: throw IllegalArgumentException("$CONFIG_FILE_NAME ist leer oder kein YAML-Objekt")
+            fun text(map: Map<*, *>, key: String) = map[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
-            val suffixes = props.stringPropertyNames()
-                .mapNotNull { key -> SHARE_URL_KEY.matchEntire(key)?.groupValues?.get(1) }
-                .sortedBy { it.removePrefix(".").toIntOrNull() ?: 0 }
-            val shares = suffixes.mapNotNull { suffix ->
-                val url = optional("shareUrl$suffix")?.trimEnd('/') ?: return@mapNotNull null
+            val entries = root["shares"] as? List<*>
+                ?: throw IllegalArgumentException("'shares' fehlt in $CONFIG_FILE_NAME")
+            val shares = entries.withIndex().flatMap { (i, entry) ->
+                val map = entry as? Map<*, *> ?: throw IllegalArgumentException("shares[${i + 1}] ist kein Objekt mit 'url'")
+                val url = text(map, "url")?.trimEnd('/') ?: throw IllegalArgumentException("shares[${i + 1}]: 'url' fehlt")
                 val match = SHARE_LINK.matchEntire(url)
-                    ?: throw IllegalArgumentException("'shareUrl$suffix' ist kein Freigabelink (erwartet https://…/s/<token>)")
-                Share(
-                    serverUrl = match.groupValues[1],
-                    token = match.groupValues[2],
-                    password = optional("sharePassword$suffix") ?: "",
-                    folder = optional("folder$suffix")?.trim('/') ?: "",
-                )
+                    ?: throw IllegalArgumentException("shares[${i + 1}]: '$url' ist kein Freigabelink (erwartet https://…/s/<token>)")
+                val folders = (map["folders"] as? List<*>)?.map { it.toString() }
+                    ?: listOfNotNull(text(map, "folder")).ifEmpty { listOf("") }
+                folders.map { folder ->
+                    Share(
+                        serverUrl = match.groupValues[1],
+                        token = match.groupValues[2],
+                        password = text(map, "password") ?: "",
+                        folder = folder.trim().trim('/'),
+                    )
+                }
             }
-            if (shares.isEmpty()) throw IllegalArgumentException("Kein 'shareUrl' in $CONFIG_FILE_NAME")
+            if (shares.isEmpty()) throw IllegalArgumentException("'shares' in $CONFIG_FILE_NAME ist leer")
 
             return Config(
                 shares = shares,
-                intervalSeconds = optional("intervalSeconds")?.toLongOrNull()?.coerceAtLeast(3) ?: 20,
-                recursive = optional("recursive")?.toBoolean() ?: false,
-                shuffle = when (optional("shuffle")?.lowercase()) {
+                intervalSeconds = text(root, "intervalSeconds")?.toLongOrNull()?.coerceAtLeast(3) ?: 20,
+                recursive = text(root, "recursive")?.toBoolean() ?: false,
+                // YAML reads true/false as booleans, toString() brings them back to text.
+                shuffle = when (text(root, "shuffle")?.lowercase()) {
                     "true" -> Shuffle.ALL
                     "false" -> Shuffle.OFF
                     else -> Shuffle.FOLDER
                 },
-                scaleMode = when (optional("scaleMode")?.lowercase()) {
+                scaleMode = when (text(root, "scaleMode")?.lowercase()) {
                     "fill" -> ScaleMode.FILL
                     "fit" -> ScaleMode.FIT
                     "scrollfill" -> ScaleMode.SCROLL_FILL
                     else -> ScaleMode.ZOOM_SCROLL_FILL
                 },
-                zoomTimeRatio = optional("zoomTimeRatio")?.toDoubleOrNull()?.coerceIn(0.0, 0.8) ?: 0.25,
+                zoomTimeRatio = text(root, "zoomTimeRatio")?.toDoubleOrNull()?.coerceIn(0.0, 0.8) ?: 0.25,
             )
         }
 
         /**
          * A file pushed via adb into the app's external files dir wins over the one baked into
-         * the APK, so folder/interval can be changed without rebuilding.
+         * the APK, so shares/interval can be changed without rebuilding.
          */
         fun load(context: Context): Config {
-            val props = Properties()
             val override = context.getExternalFilesDir(null)?.resolve(CONFIG_FILE_NAME)
-            if (override?.isFile == true) {
-                override.reader().use(props::load)
+            val yaml = if (override?.isFile == true) {
+                override.readText()
             } else {
                 runCatching { context.assets.open(CONFIG_FILE_NAME) }
                     .getOrElse { throw IllegalStateException("Keine $CONFIG_FILE_NAME gefunden (weder im APK noch per adb abgelegt)") }
-                    .reader().use(props::load)
+                    .reader().use { it.readText() }
             }
-            return parse(props)
+            return parse(yaml)
         }
     }
 }
