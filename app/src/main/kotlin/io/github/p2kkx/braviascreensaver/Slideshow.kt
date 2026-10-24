@@ -1,5 +1,6 @@
 package io.github.p2kkx.braviascreensaver
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,6 +9,7 @@ import android.graphics.Matrix
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -27,7 +29,7 @@ private const val TAG = "BraviaScreensaver"
 private const val FADE_MS = 1500L
 private const val RETRY_MS = 60_000L
 
-/** Full-screen crossfading slideshow of one Nextcloud folder; shared by the dream and the launcher activity. */
+/** Full-screen crossfading slideshow of the configured Nextcloud shares; shared by the dream and the launcher activity. */
 class Slideshow(private val context: Context) {
     private val front = imageView()
     private val back = imageView()
@@ -38,6 +40,8 @@ class Slideshow(private val context: Context) {
         setPadding(64, 64, 64, 64)
     }
     private var current = front
+    private var scaleMode = ScaleMode.FIT
+    private var pan: ValueAnimator? = null
     private var scope: CoroutineScope? = null
 
     val view: View = FrameLayout(context).apply {
@@ -53,9 +57,12 @@ class Slideshow(private val context: Context) {
     }
 
     fun stop() {
+        pan?.cancel()
         scope?.cancel()
         scope = null
     }
+
+    private class Photo(val client: NextcloudClient, val path: String)
 
     private suspend fun CoroutineScope.run() {
         val config = try {
@@ -64,41 +71,43 @@ class Slideshow(private val context: Context) {
             showMessage(e.message ?: e.toString())
             return
         }
-        listOf(front, back).forEach {
-            it.scaleType = if (config.fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
-        }
-        val client = NextcloudClient(config)
+        scaleMode = config.scaleMode
+        val clients = config.shares.map { NextcloudClient(it, config.recursive) }
         val metrics = context.resources.displayMetrics
         val width = metrics.widthPixels.coerceAtLeast(1920)
         val height = metrics.heightPixels.coerceAtLeast(1080)
+        val intervalMs = config.intervalSeconds * 1000
 
-        // Re-list every round so new photos in the folder show up without restarting.
+        // Re-list every round so new photos in the folders show up without restarting.
         while (isActive) {
-            val paths = try {
-                client.listImages()
-            } catch (e: Exception) {
-                Log.w(TAG, "Listing failed", e)
-                showMessage("Freigabe nicht erreichbar:\n${e.message}")
+            val errors = mutableListOf<String>()
+            val photos = clients.flatMap { client ->
+                try {
+                    client.listImages().map { Photo(client, it) }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Listing failed", e)
+                    errors += e.message ?: e.toString()
+                    emptyList()
+                }
+            }
+            if (photos.isEmpty()) {
+                showMessage(if (errors.isEmpty()) "Keine Bilder in den Freigaben" else "Freigabe nicht erreichbar:\n${errors.joinToString("\n")}")
                 delay(RETRY_MS)
                 continue
             }
-            if (paths.isEmpty()) {
-                showMessage("Keine Bilder in der Freigabe${if (config.folder.isEmpty()) "" else " ('${config.folder}')"}")
-                delay(RETRY_MS)
-                continue
-            }
-            val order = if (config.shuffle) paths.shuffled() else paths.sorted()
+            // Unshuffled: shares in config order, each sorted by name.
+            val order = if (config.shuffle) photos.shuffled() else photos
 
             var next: Deferred<Bitmap?>? = null
             var shownAny = false
-            for ((i, path) in order.withIndex()) {
-                val bitmap = (next ?: async { load(client, path, width, height) }).await()
+            for ((i, photo) in order.withIndex()) {
+                val bitmap = (next ?: async { load(photo, width, height) }).await()
                 // Prefetch the following image while this one is on screen.
-                next = order.getOrNull(i + 1)?.let { p -> async { load(client, p, width, height) } }
+                next = order.getOrNull(i + 1)?.let { p -> async { load(p, width, height) } }
                 if (bitmap == null) continue
-                show(bitmap)
+                show(bitmap, intervalMs)
                 shownAny = true
-                delay(config.intervalSeconds * 1000)
+                delay(intervalMs)
             }
             if (!shownAny) {
                 showMessage("Bilder konnten nicht geladen werden")
@@ -107,12 +116,12 @@ class Slideshow(private val context: Context) {
         }
     }
 
-    private suspend fun load(client: NextcloudClient, path: String, width: Int, height: Int): Bitmap? =
+    private suspend fun load(photo: Photo, width: Int, height: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             try {
-                client.download(path)?.let { decode(it, width, height) }
+                photo.client.download(photo.path)?.let { decode(it, width, height) }
             } catch (e: Exception) {
-                Log.w(TAG, "Loading $path failed", e)
+                Log.w(TAG, "Loading ${photo.path} failed", e)
                 null
             }
         }
@@ -135,15 +144,50 @@ class Slideshow(private val context: Context) {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
-    private fun show(bitmap: Bitmap) {
+    private fun show(bitmap: Bitmap, intervalMs: Long) {
         message.visibility = View.GONE
         val incoming = if (current === front) back else front
         val outgoing = current
+        pan?.cancel()
         incoming.setImageBitmap(bitmap)
+        when (scaleMode) {
+            ScaleMode.FIT -> incoming.scaleType = ImageView.ScaleType.FIT_CENTER
+            ScaleMode.FILL -> incoming.scaleType = ImageView.ScaleType.CENTER_CROP
+            ScaleMode.SCROLL_FILL -> pan = startPan(incoming, bitmap, intervalMs)
+        }
         incoming.bringToFront()
         incoming.alpha = 0f
         incoming.animate().alpha(1f).setDuration(FADE_MS).withEndAction { outgoing.setImageDrawable(null) }.start()
         current = incoming
+    }
+
+    /**
+     * Scales the bitmap to cover the view and slides it from one edge to the other over the
+     * interval, so the cropped-away part of a portrait/panorama image is shown once too.
+     */
+    private fun startPan(target: ImageView, bitmap: Bitmap, intervalMs: Long): ValueAnimator {
+        val metrics = context.resources.displayMetrics
+        val viewW = (if (target.width > 0) target.width else metrics.widthPixels).toFloat()
+        val viewH = (if (target.height > 0) target.height else metrics.heightPixels).toFloat()
+        val scale = maxOf(viewW / bitmap.width, viewH / bitmap.height)
+        val overflowX = bitmap.width * scale - viewW
+        val overflowY = bitmap.height * scale - viewH
+        target.scaleType = ImageView.ScaleType.MATRIX
+        val matrix = Matrix()
+        fun apply(progress: Float) {
+            matrix.setScale(scale, scale)
+            matrix.postTranslate(-overflowX * progress, -overflowY * progress)
+            target.imageMatrix = matrix
+        }
+        apply(0f)
+        // Pan while the image is fully visible: after the fade-in, finished before the next fade.
+        return ValueAnimator.ofFloat(0f, 1f).apply {
+            startDelay = FADE_MS
+            duration = (intervalMs - FADE_MS).coerceAtLeast(FADE_MS)
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { apply(it.animatedValue as Float) }
+            start()
+        }
     }
 
     private fun showMessage(text: String) {

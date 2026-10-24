@@ -10,3 +10,5 @@ local.properties
 *.keystore
 # Contains Nextcloud credentials – never commit
 /config/screensaver.properties
+.*.swp
+*~

@@ -34,27 +34,35 @@ class ParsingTest {
             setProperty("shareUrl", "https://cloud.example.com/nextcloud/index.php/s/AbC123/")
             setProperty("sharePassword", "secret")
             setProperty("folder", "/Photos/TV/")
-            setProperty("scaleMode", "fill")
+            setProperty("scaleMode", "scrollFill")
         })
-        assertEquals("https://cloud.example.com/nextcloud", config.serverUrl)
-        assertEquals("AbC123", config.shareToken)
-        assertEquals("secret", config.sharePassword)
-        assertEquals("Photos/TV", config.folder)
+        assertEquals(listOf(Share("https://cloud.example.com/nextcloud", "AbC123", "secret", "Photos/TV")), config.shares)
         assertEquals(20L, config.intervalSeconds)
         assertTrue(config.shuffle)
-        assertTrue(config.fill)
+        assertEquals(ScaleMode.SCROLL_FILL, config.scaleMode)
     }
 
     @Test
-    fun `share without password and folder`() {
-        val config = Config.parse(Properties().apply { setProperty("shareUrl", "https://cloud.example.com/s/XyZ") })
-        assertEquals("https://cloud.example.com", config.serverUrl)
-        assertEquals("", config.sharePassword)
-        assertEquals("", config.folder)
+    fun `numbered shares are read in numeric order`() {
+        val config = Config.parse(Properties().apply {
+            setProperty("shareUrl.10", "https://b.example.com/s/Ten")
+            setProperty("shareUrl.2", "https://a.example.com/s/Two")
+            setProperty("folder.2", "Urlaub")
+            setProperty("shareUrl", "https://a.example.com/s/Base")
+        })
+        assertEquals(listOf("Base", "Two", "Ten"), config.shares.map { it.token })
+        assertEquals("Urlaub", config.shares[1].folder)
+        assertEquals("", config.shares[2].password)
+        assertEquals(ScaleMode.FIT, config.scaleMode)
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun `non-share url is rejected`() {
         Config.parse(Properties().apply { setProperty("shareUrl", "https://cloud.example.com/apps/files") })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `config without any share is rejected`() {
+        Config.parse(Properties().apply { setProperty("intervalSeconds", "10") })
     }
 }

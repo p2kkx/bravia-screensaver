@@ -32,18 +32,18 @@ private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic"
  * `anonymous:<password>`; older servers only know `public.php/webdav` with `<token>:<password>`,
  * used as fallback when the new endpoint answers 404.
  */
-class NextcloudClient(private val config: Config) {
+class NextcloudClient(private val share: Share, private val recursive: Boolean) {
     private val http = OkHttpClient()
 
     private class Endpoint(val base: String, val auth: String)
 
     private val modern = Endpoint(
-        "${config.serverUrl}/public.php/dav/files/${config.shareToken}",
-        Credentials.basic("anonymous", config.sharePassword),
+        "${share.serverUrl}/public.php/dav/files/${share.token}",
+        Credentials.basic("anonymous", share.password),
     )
     private val legacy = Endpoint(
-        "${config.serverUrl}/public.php/webdav",
-        Credentials.basic(config.shareToken, config.sharePassword),
+        "${share.serverUrl}/public.php/webdav",
+        Credentials.basic(share.token, share.password),
     )
 
     @Volatile private var endpoint = modern
@@ -51,17 +51,17 @@ class NextcloudClient(private val config: Config) {
     /** Paths (relative to the share root) of all images in the configured folder. */
     suspend fun listImages(): List<String> = withContext(Dispatchers.IO) {
         val result = mutableListOf<String>()
-        val pending = ArrayDeque(listOf(config.folder))
+        val pending = ArrayDeque(listOf(share.folder))
         while (pending.isNotEmpty()) {
             val folder = pending.removeFirst()
             for (entry in listFolder(folder)) {
                 when {
-                    entry.isDirectory -> if (config.recursive) pending += entry.path
+                    entry.isDirectory -> if (recursive) pending += entry.path
                     isImage(entry) -> result += entry.path
                 }
             }
         }
-        result
+        result.sorted()
     }
 
     private fun listFolder(folder: String): List<DavEntry> {
@@ -70,7 +70,7 @@ class NextcloudClient(private val config: Config) {
             propfind(legacy, folder)
         } else {
             null
-        } ?: throw IOException("Ordner '$folder' nicht gefunden (Freigabelink abgelaufen?)")
+        } ?: throw IOException("'${share.token}/$folder' nicht gefunden (Freigabelink abgelaufen?)")
         val davPrefix = URL(endpoint.base).path
         return parseMultiStatus(body, davPrefix).filterNot { it.path == folder.trim('/') }
     }
@@ -87,7 +87,7 @@ class NextcloudClient(private val config: Config) {
             .build()
         http.newCall(request).execute().use { response ->
             if (response.code == 404) return null
-            if (response.code == 401) throw IOException("Passwort für den Freigabelink falsch")
+            if (response.code == 401) throw IOException("Passwort für Freigabe ${share.token} falsch")
             if (!response.isSuccessful) throw IOException("Ordner '$folder' nicht lesbar: HTTP ${response.code}")
             return response.body!!.string()
         }

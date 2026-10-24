@@ -8,11 +8,18 @@ shareUrl=https://cloud.example.com/s/AbCdEfGhIjKlMnO
 sharePassword=
 # Optional subfolder inside the share (empty = whole share)
 folder=
+
+# More shares: same keys with .2, .3, … (images from all shares are mixed).
+# The same link may be repeated with a different folder.
+#shareUrl.2=https://cloud.example.com/s/ZyXwVuTsRqPoNmL
+#sharePassword.2=
+#folder.2=
 # Seconds per image
 intervalSeconds=20
 # Also include subfolders
 recursive=false
 # Random order (otherwise sorted by name)
 shuffle=true
-# fit = whole image with black bars, fill = fill the screen (crops)
+# fit = whole image with black bars, fill = fill the screen (crops),
+# scrollFill = fill the screen and pan slowly over the cropped part during the interval
 scaleMode=fit
