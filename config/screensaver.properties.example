@@ -21,5 +21,8 @@ recursive=false
 # Random order (otherwise sorted by name)
 shuffle=true
 # fit = whole image with black bars, fill = fill the screen (crops),
-# scrollFill = fill the screen and pan slowly over the cropped part during the interval
-scaleMode=fit
+# scrollFill = fill the screen and pan slowly over the cropped part during the interval,
+# zoomScrollFill = first the whole image, then zoom into one edge and pan like scrollFill
+scaleMode=zoomScrollFill
+# zoomScrollFill: share of the interval the whole image is shown before zooming in
+zoomTimeRatio=0.25

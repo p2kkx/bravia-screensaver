@@ -28,6 +28,8 @@ enum class ScaleMode {
     FILL,
     /** Fills the screen and pans slowly over the overflow during the interval, so everything is seen once. */
     SCROLL_FILL,
+    /** Shows the whole image first (see [Config.zoomTimeRatio]), then zooms into one edge and pans like [SCROLL_FILL]. */
+    ZOOM_SCROLL_FILL,
 }
 
 data class Config(
@@ -35,7 +37,9 @@ data class Config(
     val intervalSeconds: Long = 20,
     val recursive: Boolean = false,
     val shuffle: Boolean = true,
-    val scaleMode: ScaleMode = ScaleMode.FIT,
+    val scaleMode: ScaleMode = ScaleMode.ZOOM_SCROLL_FILL,
+    /** Share of the interval the whole image is shown before zooming in ([ScaleMode.ZOOM_SCROLL_FILL]). */
+    val zoomTimeRatio: Double = 0.25,
 ) {
     companion object {
         /**
@@ -69,9 +73,11 @@ data class Config(
                 shuffle = optional("shuffle")?.toBoolean() ?: true,
                 scaleMode = when (optional("scaleMode")?.lowercase()) {
                     "fill" -> ScaleMode.FILL
+                    "fit" -> ScaleMode.FIT
                     "scrollfill" -> ScaleMode.SCROLL_FILL
-                    else -> ScaleMode.FIT
+                    else -> ScaleMode.ZOOM_SCROLL_FILL
                 },
+                zoomTimeRatio = optional("zoomTimeRatio")?.toDoubleOrNull()?.coerceIn(0.0, 0.8) ?: 0.25,
             )
         }
 

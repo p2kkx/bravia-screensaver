@@ -60,5 +60,6 @@ To undo: `adb shell settings put secure screensaver_components com.google.androi
 | `intervalSeconds` | 20 | Seconds per image |
 | `shuffle` | true | Random order |
 | `recursive` | false | Include subfolders |
-| `scaleMode` | fit | `fit` = whole image, `fill` = fill the screen (crops), `scrollFill` = fill the screen and pan slowly over the cropped part once per interval |
+| `scaleMode` | zoomScrollFill | `fit` = whole image, `fill` = fill the screen (crops), `scrollFill` = fill the screen and pan slowly over the cropped part once per interval, `zoomScrollFill` = whole image first, then zoom into one edge and pan like `scrollFill` |
+| `zoomTimeRatio` | 0.25 | `zoomScrollFill`: share of the interval the whole image is shown before the zoom (~2.5 s) and the pan |
 | `shareUrl.N` / `sharePassword.N` / `folder.N` | | More shares (N = 2, 3, …), images from all of them are mixed |

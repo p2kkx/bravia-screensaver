@@ -53,7 +53,8 @@ class ParsingTest {
         assertEquals(listOf("Base", "Two", "Ten"), config.shares.map { it.token })
         assertEquals("Urlaub", config.shares[1].folder)
         assertEquals("", config.shares[2].password)
-        assertEquals(ScaleMode.FIT, config.scaleMode)
+        assertEquals(ScaleMode.ZOOM_SCROLL_FILL, config.scaleMode)
+        assertEquals(0.25, config.zoomTimeRatio, 0.0)
     }
 
     @Test(expected = IllegalArgumentException::class)

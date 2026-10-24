@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "BraviaScreensaver"
 private const val FADE_MS = 1500L
+private const val ZOOM_MS = 2500L
 private const val RETRY_MS = 60_000L
 
 /** Full-screen crossfading slideshow of the configured Nextcloud shares; shared by the dream and the launcher activity. */
@@ -40,7 +42,8 @@ class Slideshow(private val context: Context) {
         setPadding(64, 64, 64, 64)
     }
     private var current = front
-    private var scaleMode = ScaleMode.FIT
+    private var scaleMode = ScaleMode.ZOOM_SCROLL_FILL
+    private var zoomTimeRatio = 0.25
     private var pan: ValueAnimator? = null
     private var scope: CoroutineScope? = null
 
@@ -72,6 +75,7 @@ class Slideshow(private val context: Context) {
             return
         }
         scaleMode = config.scaleMode
+        zoomTimeRatio = config.zoomTimeRatio
         val clients = config.shares.map { NextcloudClient(it, config.recursive) }
         val metrics = context.resources.displayMetrics
         val width = metrics.widthPixels.coerceAtLeast(1920)
@@ -153,7 +157,12 @@ class Slideshow(private val context: Context) {
         when (scaleMode) {
             ScaleMode.FIT -> incoming.scaleType = ImageView.ScaleType.FIT_CENTER
             ScaleMode.FILL -> incoming.scaleType = ImageView.ScaleType.CENTER_CROP
-            ScaleMode.SCROLL_FILL -> pan = startPan(incoming, bitmap, intervalMs)
+            ScaleMode.SCROLL_FILL -> pan = startPan(incoming, bitmap, intervalMs, holdMs = FADE_MS, zoomMs = 0)
+            ScaleMode.ZOOM_SCROLL_FILL -> pan = startPan(
+                incoming, bitmap, intervalMs,
+                holdMs = (intervalMs * zoomTimeRatio).toLong().coerceAtLeast(FADE_MS),
+                zoomMs = ZOOM_MS,
+            )
         }
         incoming.bringToFront()
         incoming.alpha = 0f
@@ -162,30 +171,44 @@ class Slideshow(private val context: Context) {
     }
 
     /**
-     * Scales the bitmap to cover the view and slides it from one edge to the other over the
-     * interval, so the cropped-away part of a portrait/panorama image is shown once too.
+     * Animates the bitmap within the interval: [holdMs] standing still, then (if [zoomMs] > 0)
+     * zooming from the fitted whole image into the covering scale at the start edge, then
+     * sliding to the opposite edge, so the cropped-away part of a portrait/panorama is seen too.
+     * Without zoom the hold already shows the covering start position.
      */
-    private fun startPan(target: ImageView, bitmap: Bitmap, intervalMs: Long): ValueAnimator {
+    private fun startPan(target: ImageView, bitmap: Bitmap, intervalMs: Long, holdMs: Long, zoomMs: Long): ValueAnimator {
         val metrics = context.resources.displayMetrics
         val viewW = (if (target.width > 0) target.width else metrics.widthPixels).toFloat()
         val viewH = (if (target.height > 0) target.height else metrics.heightPixels).toFloat()
-        val scale = maxOf(viewW / bitmap.width, viewH / bitmap.height)
-        val overflowX = bitmap.width * scale - viewW
-        val overflowY = bitmap.height * scale - viewH
+        val fitScale = minOf(viewW / bitmap.width, viewH / bitmap.height)
+        val fitX = (viewW - bitmap.width * fitScale) / 2
+        val fitY = (viewH - bitmap.height * fitScale) / 2
+        val fillScale = maxOf(viewW / bitmap.width, viewH / bitmap.height)
+        val overflowX = bitmap.width * fillScale - viewW
+        val overflowY = bitmap.height * fillScale - viewH
+        // Pan ends before the next crossfade starts.
+        val scrollMs = (intervalMs - holdMs - zoomMs - FADE_MS).coerceAtLeast(1)
+        val ease = AccelerateDecelerateInterpolator()
+
         target.scaleType = ImageView.ScaleType.MATRIX
         val matrix = Matrix()
-        fun apply(progress: Float) {
+        fun apply(elapsedMs: Long) {
+            val zoom = when {
+                zoomMs == 0L -> 1f
+                elapsedMs < holdMs -> 0f
+                else -> ease.getInterpolation(((elapsedMs - holdMs).toFloat() / zoomMs).coerceAtMost(1f))
+            }
+            val scroll = ease.getInterpolation(((elapsedMs - holdMs - zoomMs).toFloat() / scrollMs).coerceIn(0f, 1f))
+            val scale = fitScale + (fillScale - fitScale) * zoom
             matrix.setScale(scale, scale)
-            matrix.postTranslate(-overflowX * progress, -overflowY * progress)
+            matrix.postTranslate(fitX * (1 - zoom) - overflowX * scroll, fitY * (1 - zoom) - overflowY * scroll)
             target.imageMatrix = matrix
         }
-        apply(0f)
-        // Pan while the image is fully visible: after the fade-in, finished before the next fade.
-        return ValueAnimator.ofFloat(0f, 1f).apply {
-            startDelay = FADE_MS
-            duration = (intervalMs - FADE_MS).coerceAtLeast(FADE_MS)
-            interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener { apply(it.animatedValue as Float) }
+        apply(0)
+        return ValueAnimator.ofInt(0, intervalMs.toInt()).apply {
+            duration = intervalMs
+            interpolator = LinearInterpolator()
+            addUpdateListener { apply((it.animatedValue as Int).toLong()) }
             start()
         }
     }
