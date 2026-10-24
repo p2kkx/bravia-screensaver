@@ -55,6 +55,9 @@ class ParsingTest {
             intervalSeconds: 30
             shuffle: true
             recursive: true
+            playVideos: true
+            minVideoSeconds: 5
+            maxVideoSeconds: 90
             """.trimIndent(),
         )
         assertEquals(listOf("One/Urlaub", "One/Wandern", "Two/"), config.shares.map { "${it.token}/${it.folder}" })
@@ -64,6 +67,9 @@ class ParsingTest {
         assertTrue(config.recursive)
         assertEquals(ScaleMode.ZOOM_SCROLL_FILL, config.scaleMode)
         assertEquals(0.25, config.zoomTimeRatio, 0.0)
+        assertTrue(config.playVideos)
+        assertEquals(5L..90L, config.minVideoSeconds..config.maxVideoSeconds)
+        assertFalse(config.videoSound)
     }
 
     @Test(expected = IllegalArgumentException::class)

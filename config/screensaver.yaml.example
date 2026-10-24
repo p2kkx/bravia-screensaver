@@ -23,3 +23,10 @@ shuffle: folder
 scaleMode: zoomScrollFill
 # zoomScrollFill: share of the interval the whole image is shown before zooming in
 zoomTimeRatio: 0.25
+
+# Videos: always played to the end, but only those between min and max length (seconds).
+playVideos: false
+minVideoSeconds: 0
+maxVideoSeconds: 60
+# Play the video's sound (otherwise muted)
+videoSound: false

@@ -49,6 +49,11 @@ data class Config(
     val scaleMode: ScaleMode = ScaleMode.ZOOM_SCROLL_FILL,
     /** Share of the interval the whole image is shown before zooming in ([ScaleMode.ZOOM_SCROLL_FILL]). */
     val zoomTimeRatio: Double = 0.25,
+    /** Videos are always played to the end, but only those whose length lies in [minVideoSeconds]..[maxVideoSeconds]. */
+    val playVideos: Boolean = false,
+    val minVideoSeconds: Long = 0,
+    val maxVideoSeconds: Long = 60,
+    val videoSound: Boolean = false,
 ) {
     companion object {
         /**
@@ -104,6 +109,10 @@ data class Config(
                     else -> ScaleMode.ZOOM_SCROLL_FILL
                 },
                 zoomTimeRatio = text(root, "zoomTimeRatio")?.toDoubleOrNull()?.coerceIn(0.0, 0.8) ?: 0.25,
+                playVideos = text(root, "playVideos")?.toBoolean() ?: false,
+                minVideoSeconds = text(root, "minVideoSeconds")?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+                maxVideoSeconds = text(root, "maxVideoSeconds")?.toLongOrNull()?.coerceAtLeast(1) ?: 60,
+                videoSound = text(root, "videoSound")?.toBoolean() ?: false,
             )
         }
 

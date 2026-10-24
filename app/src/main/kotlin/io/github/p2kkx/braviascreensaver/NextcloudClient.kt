@@ -14,6 +14,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.w3c.dom.Element
 
+data class Media(val path: String, val isVideo: Boolean)
+
 data class DavEntry(val path: String, val isDirectory: Boolean, val mimeType: String?)
 
 private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8" ?>
@@ -24,6 +26,7 @@ private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8" ?>
   </d:prop>
 </d:propfind>"""
 
+private val VIDEO_EXTENSIONS = setOf("mp4", "mov", "m4v", "mkv", "webm", "3gp")
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
 
 /**
@@ -48,20 +51,23 @@ class NextcloudClient(private val share: Share, private val recursive: Boolean) 
 
     @Volatile private var endpoint = modern
 
-    /** Paths (relative to the share root) of all images in the configured folder. */
-    suspend fun listImages(): List<String> = withContext(Dispatchers.IO) {
-        val result = mutableListOf<String>()
+    /** Images (and with [includeVideos] videos) in the configured folder, paths relative to the share root. */
+    suspend fun listMedia(includeVideos: Boolean): List<Media> = withContext(Dispatchers.IO) {
+        val result = mutableListOf<Media>()
         val pending = ArrayDeque(listOf(share.folder))
         while (pending.isNotEmpty()) {
             val folder = pending.removeFirst()
             for (entry in listFolder(folder)) {
                 when {
+                    // Hidden sync/system entries like `.drive_sync`.
+                    entry.path.substringAfterLast('/').startsWith('.') -> Unit
                     entry.isDirectory -> if (recursive) pending += entry.path
-                    isImage(entry) -> result += entry.path
+                    isImage(entry) -> result += Media(entry.path, isVideo = false)
+                    includeVideos && isVideo(entry) -> result += Media(entry.path, isVideo = true)
                 }
             }
         }
-        result.sorted()
+        result.sortedBy { it.path }
     }
 
     private fun listFolder(folder: String): List<DavEntry> {
@@ -103,6 +109,15 @@ class NextcloudClient(private val share: Share, private val recursive: Boolean) 
             response.body!!.bytes()
         }
     }
+
+    /** URL + auth header for streaming a video directly from the share, see [Media]. */
+    fun streamUrl(path: String): String = "${endpoint.base}/${encodePath(path)}"
+
+    val authHeader: String get() = endpoint.auth
+
+    private fun isVideo(entry: DavEntry): Boolean =
+        entry.mimeType?.startsWith("video/") == true ||
+            entry.path.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
 
     private fun isImage(entry: DavEntry): Boolean =
         entry.mimeType?.startsWith("image/") == true ||

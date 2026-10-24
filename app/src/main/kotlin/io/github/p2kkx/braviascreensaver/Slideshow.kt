@@ -46,9 +46,13 @@ class Slideshow(private val context: Context) {
     private var zoomTimeRatio = 0.25
     private var pan: ValueAnimator? = null
     private var scope: CoroutineScope? = null
+    private val video = VideoLayer(context)
+    /** Video lengths in seconds seen this session, so out-of-range videos aren't probed again each round. */
+    private val videoSeconds = mutableMapOf<String, Long>()
 
     val view: View = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
+        addView(video.view)
         addView(back)
         addView(front)
         addView(message)
@@ -63,9 +67,10 @@ class Slideshow(private val context: Context) {
         pan?.cancel()
         scope?.cancel()
         scope = null
+        video.release()
     }
 
-    private class Photo(val client: NextcloudClient, val path: String)
+    private class Item(val client: NextcloudClient, val media: Media)
 
     private suspend fun CoroutineScope.run() {
         val config = try {
@@ -87,7 +92,7 @@ class Slideshow(private val context: Context) {
             val errors = mutableListOf<String>()
             val groups = clients.map { client ->
                 try {
-                    client.listImages().map { Photo(client, it) }
+                    client.listMedia(config.playVideos).map { Item(client, it) }
                 } catch (e: Exception) {
                     Log.w(TAG, "Listing failed", e)
                     errors += e.message ?: e.toString()
@@ -107,10 +112,14 @@ class Slideshow(private val context: Context) {
 
             var next: Deferred<Bitmap?>? = null
             var shownAny = false
-            for ((i, photo) in order.withIndex()) {
-                val bitmap = (next ?: async { load(photo, width, height) }).await()
+            for ((i, item) in order.withIndex()) {
+                if (item.media.isVideo) {
+                    if (playVideo(item, config)) shownAny = true
+                    continue
+                }
+                val bitmap = (next ?: async { load(item, width, height) }).await()
                 // Prefetch the following image while this one is on screen.
-                next = order.getOrNull(i + 1)?.let { p -> async { load(p, width, height) } }
+                next = order.getOrNull(i + 1)?.takeUnless { it.media.isVideo }?.let { p -> async { load(p, width, height) } }
                 if (bitmap == null) continue
                 show(bitmap, intervalMs)
                 shownAny = true
@@ -123,15 +132,45 @@ class Slideshow(private val context: Context) {
         }
     }
 
-    private suspend fun load(photo: Photo, width: Int, height: Int): Bitmap? =
+    private suspend fun load(item: Item, width: Int, height: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             try {
-                photo.client.download(photo.path)?.let { decode(it, width, height) }
+                item.client.download(item.media.path)?.let { decode(it, width, height) }
             } catch (e: Exception) {
-                Log.w(TAG, "Loading ${photo.path} failed", e)
+                Log.w(TAG, "Loading ${item.media.path} failed", e)
                 null
             }
         }
+
+    /**
+     * Plays a video to the end if its length is within the configured range; `false` if it was
+     * skipped. WebDAV doesn't report lengths, so the video is prepared (first frame buffered)
+     * while the previous image stays on screen, and then measured.
+     */
+    private suspend fun playVideo(item: Item, config: Config): Boolean {
+        val range = config.minVideoSeconds..config.maxVideoSeconds
+        val path = item.media.path
+        videoSeconds[path]?.let { if (it !in range) return false }
+        val durationMs = video.prepare(item.client.streamUrl(path), item.client.authHeader, config.videoSound)
+        if (durationMs == null) {
+            Log.w(TAG, "Video $path not playable")
+            return false
+        }
+        val seconds = durationMs / 1000
+        videoSeconds[path] = seconds
+        if (seconds !in range) {
+            video.release()
+            return false
+        }
+        message.visibility = View.GONE
+        pan?.cancel()
+        video.view.bringToFront()
+        video.view.alpha = 0f
+        video.view.animate().alpha(1f).setDuration(FADE_MS).start()
+        video.playToEnd()
+        // The last frame stays up until the next image has faded in over it.
+        return true
+    }
 
     /**
      * Public shares get no server-side previews without a browser session, so the original is
@@ -169,7 +208,11 @@ class Slideshow(private val context: Context) {
         }
         incoming.bringToFront()
         incoming.alpha = 0f
-        incoming.animate().alpha(1f).setDuration(FADE_MS).withEndAction { outgoing.setImageDrawable(null) }.start()
+        incoming.animate().alpha(1f).setDuration(FADE_MS).withEndAction {
+            outgoing.setImageDrawable(null)
+            video.view.alpha = 0f
+            video.release()
+        }.start()
         current = incoming
     }
 

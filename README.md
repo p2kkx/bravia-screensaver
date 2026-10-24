@@ -62,4 +62,7 @@ To undo: `adb shell settings put secure screensaver_components com.google.androi
 | `recursive` | false | Include subfolders |
 | `scaleMode` | zoomScrollFill | `fit` = whole image, `fill` = fill the screen (crops), `scrollFill` = fill the screen and pan slowly over the cropped part once per interval, `zoomScrollFill` = whole image first, then zoom into one edge and pan like `scrollFill` |
 | `zoomTimeRatio` | 0.25 | `zoomScrollFill`: share of the interval the whole image is shown before the zoom (~2.5 s) and the pan |
+| `playVideos` | false | Also show videos; always played to the end (streamed, not downloaded first) |
+| `minVideoSeconds` / `maxVideoSeconds` | 0 / 60 | Only videos with a length in this range are shown, others are skipped |
+| `videoSound` | false | Play video sound (muted otherwise) |
 | `shares` | | List of `url`, optional `password` (quoted), optional `folder: X` or `folders: [X, Y]` – see `shuffle` for how they are combined |
