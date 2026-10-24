@@ -8,7 +8,6 @@ import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,13 +26,29 @@ private const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8" ?>
 
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
 
-/** Minimal WebDAV client (same approach as Galgal's core-webdav: plain OkHttp, app password via basic auth). */
+/**
+ * Read-only WebDAV access to a public share link (same approach as Galgal's core-webdav: plain
+ * OkHttp). Nextcloud 29+ serves shares at `public.php/dav/files/<token>` with Basic auth
+ * `anonymous:<password>`; older servers only know `public.php/webdav` with `<token>:<password>`,
+ * used as fallback when the new endpoint answers 404.
+ */
 class NextcloudClient(private val config: Config) {
     private val http = OkHttpClient()
-    private val auth = Credentials.basic(config.user, config.appPassword)
-    private val davBase = "${config.serverUrl}/remote.php/dav/files/${encodeSegment(config.user)}"
 
-    /** Remote paths (relative to the user's root) of all images in the configured folder. */
+    private class Endpoint(val base: String, val auth: String)
+
+    private val modern = Endpoint(
+        "${config.serverUrl}/public.php/dav/files/${config.shareToken}",
+        Credentials.basic("anonymous", config.sharePassword),
+    )
+    private val legacy = Endpoint(
+        "${config.serverUrl}/public.php/webdav",
+        Credentials.basic(config.shareToken, config.sharePassword),
+    )
+
+    @Volatile private var endpoint = modern
+
+    /** Paths (relative to the share root) of all images in the configured folder. */
     suspend fun listImages(): List<String> = withContext(Dispatchers.IO) {
         val result = mutableListOf<String>()
         val pending = ArrayDeque(listOf(config.folder))
@@ -50,44 +65,44 @@ class NextcloudClient(private val config: Config) {
     }
 
     private fun listFolder(folder: String): List<DavEntry> {
+        val body = propfind(endpoint, folder) ?: if (endpoint === modern) {
+            endpoint = legacy
+            propfind(legacy, folder)
+        } else {
+            null
+        } ?: throw IOException("Ordner '$folder' nicht gefunden (Freigabelink abgelaufen?)")
+        val davPrefix = URL(endpoint.base).path
+        return parseMultiStatus(body, davPrefix).filterNot { it.path == folder.trim('/') }
+    }
+
+    /** Multistatus body, or `null` on 404. */
+    private fun propfind(endpoint: Endpoint, folder: String): String? {
         val request = Request.Builder()
-            .url("$davBase/${encodePath(folder)}/")
+            .url("${endpoint.base}/${encodePath(folder)}")
             .method("PROPFIND", PROPFIND_BODY.toRequestBody("application/xml".toMediaType()))
             .header("Depth", "1")
-            .header("Authorization", auth)
+            .header("Authorization", endpoint.auth)
+            // Required by Nextcloud for non-GET requests on public.php/dav, otherwise 401.
+            .header("X-Requested-With", "XMLHttpRequest")
             .build()
         http.newCall(request).execute().use { response ->
+            if (response.code == 404) return null
+            if (response.code == 401) throw IOException("Passwort für den Freigabelink falsch")
             if (!response.isSuccessful) throw IOException("Ordner '$folder' nicht lesbar: HTTP ${response.code}")
-            val davPrefix = URL(config.serverUrl).path.trimEnd('/') + "/remote.php/dav/files/${config.user}"
-            return parseMultiStatus(response.body!!.string(), davPrefix)
-                .filterNot { it.path == folder.trim('/') }
+            return response.body!!.string()
         }
     }
 
-    /**
-     * Server-scaled preview (EXIF rotation already applied) fitting [width]x[height] – a few hundred
-     * KB instead of a multi-MB original. `null` if the server has no preview for this file.
-     */
-    suspend fun downloadPreview(path: String, width: Int, height: Int): ByteArray? = withContext(Dispatchers.IO) {
-        val url = "${config.serverUrl}/index.php/core/preview.png".toHttpUrl().newBuilder()
-            .addQueryParameter("file", "/$path")
-            .addQueryParameter("x", width.toString())
-            .addQueryParameter("y", height.toString())
-            .addQueryParameter("a", "1")
-            .build()
-        download(Request.Builder().url(url).header("Authorization", auth).build(), path)
-    }
-
-    suspend fun downloadOriginal(path: String): ByteArray? = withContext(Dispatchers.IO) {
-        download(Request.Builder().url("$davBase/${encodePath(path)}").header("Authorization", auth).build(), path)
-    }
-
-    private fun download(request: Request, path: String): ByteArray? =
+    /** The original file, `null` if it vanished meanwhile. */
+    suspend fun download(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        val e = endpoint
+        val request = Request.Builder().url("${e.base}/${encodePath(path)}").header("Authorization", e.auth).build()
         http.newCall(request).execute().use { response ->
-            if (response.code == 404) return null
+            if (response.code == 404) return@withContext null
             if (!response.isSuccessful) throw IOException("Download '$path' fehlgeschlagen: HTTP ${response.code}")
             response.body!!.bytes()
         }
+    }
 
     private fun isImage(entry: DavEntry): Boolean =
         entry.mimeType?.startsWith("image/") == true ||

@@ -2,16 +2,17 @@
 # Alternatively push it to the TV at runtime (overrides the baked-in one):
 #   adb push config/screensaver.properties /sdcard/Android/data/io.github.p2kkx.braviascreensaver/files/
 
-# Nextcloud base URL (without /remote.php/...)
-serverUrl=https://cloud.example.com
-# Login name and an app password (Nextcloud: Settings > Security > "Create new app password")
-user=alex
-appPassword=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
-# Folder relative to your Nextcloud root
-folder=Photos/TV
+# Public share link of the folder (Nextcloud: Share > "Share link", permission "View only")
+shareUrl=https://cloud.example.com/s/AbCdEfGhIjKlMnO
+# Share password (leave empty if the link has none)
+sharePassword=
+# Optional subfolder inside the share (empty = whole share)
+folder=
 # Seconds per image
 intervalSeconds=20
 # Also include subfolders
 recursive=false
 # Random order (otherwise sorted by name)
 shuffle=true
+# fit = whole image with black bars, fill = fill the screen (crops)
+scaleMode=fit

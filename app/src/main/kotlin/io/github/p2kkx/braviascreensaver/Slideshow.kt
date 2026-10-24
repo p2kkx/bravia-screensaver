@@ -4,12 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -76,12 +78,12 @@ class Slideshow(private val context: Context) {
                 client.listImages()
             } catch (e: Exception) {
                 Log.w(TAG, "Listing failed", e)
-                showMessage("Nextcloud nicht erreichbar:\n${e.message}")
+                showMessage("Freigabe nicht erreichbar:\n${e.message}")
                 delay(RETRY_MS)
                 continue
             }
             if (paths.isEmpty()) {
-                showMessage("Keine Bilder in '${config.folder}'")
+                showMessage("Keine Bilder in der Freigabe${if (config.folder.isEmpty()) "" else " ('${config.folder}')"}")
                 delay(RETRY_MS)
                 continue
             }
@@ -108,25 +110,29 @@ class Slideshow(private val context: Context) {
     private suspend fun load(client: NextcloudClient, path: String, width: Int, height: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             try {
-                val preview = client.downloadPreview(path, width, height)
-                if (preview != null) {
-                    BitmapFactory.decodeByteArray(preview, 0, preview.size)
-                } else {
-                    client.downloadOriginal(path)?.let { decodeSampled(it, width, height) }
-                }
+                client.download(path)?.let { decode(it, width, height) }
             } catch (e: Exception) {
                 Log.w(TAG, "Loading $path failed", e)
                 null
             }
         }
 
-    /** Fallback without server preview: decode the original downsampled to roughly screen size. */
-    private fun decodeSampled(bytes: ByteArray, width: Int, height: Int): Bitmap? {
+    /**
+     * Public shares get no server-side previews without a browser session, so the original is
+     * decoded here: downsampled to roughly screen size and turned upright per EXIF.
+     */
+    private fun decode(bytes: ByteArray, width: Int, height: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val rotation = runCatching { ExifInterface(bytes.inputStream()).rotationDegrees }.getOrDefault(0)
+        val (w, h) = if (rotation % 180 == 0) bounds.outWidth to bounds.outHeight else bounds.outHeight to bounds.outWidth
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= width || bounds.outHeight / (sample * 2) >= height) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        while (w / (sample * 2) >= width && h / (sample * 2) >= height) sample *= 2
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        if (rotation == 0) return bitmap
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
     private fun show(bitmap: Bitmap) {

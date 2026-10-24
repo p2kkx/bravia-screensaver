@@ -1,14 +1,19 @@
 # Bravia Nextcloud Screensaver
 
 An Android TV / Google TV screensaver (`DreamService`) for Sony Bravia TVs. It shows the images
-from one Nextcloud folder full-screen, one after another with a crossfade. The images are
-server-scaled previews in TV resolution, not the full originals.
+of a **public Nextcloud share link** (optionally password-protected, view-only is enough)
+full-screen, one after another with a crossfade. No Nextcloud account credentials are stored on
+the TV, only the link and its share password.
+
+The app loads the originals over the share's WebDAV (`public.php/dav`, Nextcloud 29+, falling
+back to `public.php/webdav` on older servers). It scales them to screen size and turns them
+upright per EXIF on the TV.
 
 ## Configuration (no typing on the remote)
 
 ```bash
 cp config/screensaver.properties.example config/screensaver.properties
-# fill in serverUrl, user, appPassword (Nextcloud > Settings > Security > app password), folder
+# fill in shareUrl (Nextcloud: Share > Share link, "View only") and sharePassword
 ```
 
 The file is gitignored and **baked into the APK** at build time. Optionally, a file pushed via
