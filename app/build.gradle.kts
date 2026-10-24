@@ -18,7 +18,7 @@ android {
     // config/screensaver.properties (gitignored, holds the credentials) is packaged as an asset,
     // so nothing has to be typed on the TV remote.
     sourceSets["main"].assets.srcDir("$rootDir/config")
-    androidResources.ignoreAssetsPattern = "*.example"
+    androidResources.ignoreAssetsPattern = "!*.example:!.*:!*~"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
