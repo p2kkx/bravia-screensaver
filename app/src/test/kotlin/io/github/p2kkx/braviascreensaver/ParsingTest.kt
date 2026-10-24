@@ -38,7 +38,7 @@ class ParsingTest {
         })
         assertEquals(listOf(Share("https://cloud.example.com/nextcloud", "AbC123", "secret", "Photos/TV")), config.shares)
         assertEquals(20L, config.intervalSeconds)
-        assertTrue(config.shuffle)
+        assertEquals(Shuffle.FOLDER, config.shuffle)
         assertEquals(ScaleMode.SCROLL_FILL, config.scaleMode)
     }
 
@@ -49,7 +49,9 @@ class ParsingTest {
             setProperty("shareUrl.2", "https://a.example.com/s/Two")
             setProperty("folder.2", "Urlaub")
             setProperty("shareUrl", "https://a.example.com/s/Base")
+            setProperty("shuffle", "true")
         })
+        assertEquals(Shuffle.ALL, config.shuffle)
         assertEquals(listOf("Base", "Two", "Ten"), config.shares.map { it.token })
         assertEquals("Urlaub", config.shares[1].folder)
         assertEquals("", config.shares[2].password)

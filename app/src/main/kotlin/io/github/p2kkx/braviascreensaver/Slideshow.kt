@@ -85,7 +85,7 @@ class Slideshow(private val context: Context) {
         // Re-list every round so new photos in the folders show up without restarting.
         while (isActive) {
             val errors = mutableListOf<String>()
-            val photos = clients.flatMap { client ->
+            val groups = clients.map { client ->
                 try {
                     client.listImages().map { Photo(client, it) }
                 } catch (e: Exception) {
@@ -94,13 +94,16 @@ class Slideshow(private val context: Context) {
                     emptyList()
                 }
             }
-            if (photos.isEmpty()) {
+            if (groups.all { it.isEmpty() }) {
                 showMessage(if (errors.isEmpty()) "Keine Bilder in den Freigaben" else "Freigabe nicht erreichbar:\n${errors.joinToString("\n")}")
                 delay(RETRY_MS)
                 continue
             }
-            // Unshuffled: shares in config order, each sorted by name.
-            val order = if (config.shuffle) photos.shuffled() else photos
+            val order = when (config.shuffle) {
+                Shuffle.OFF -> groups.flatten()
+                Shuffle.ALL -> groups.flatten().shuffled()
+                Shuffle.FOLDER -> groups.shuffled().flatMap { it.shuffled() }
+            }
 
             var next: Deferred<Bitmap?>? = null
             var shownAny = false

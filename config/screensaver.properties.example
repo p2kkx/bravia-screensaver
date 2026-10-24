@@ -18,8 +18,9 @@ folder=
 intervalSeconds=20
 # Also include subfolders
 recursive=false
-# Random order (otherwise sorted by name)
-shuffle=true
+# folder = random share, all its images shuffled, then the next random share
+# true = all images of all shares mixed, false = config order, sorted by name
+shuffle=folder
 # fit = whole image with black bars, fill = fill the screen (crops),
 # scrollFill = fill the screen and pan slowly over the cropped part during the interval,
 # zoomScrollFill = first the whole image, then zoom into one edge and pan like scrollFill

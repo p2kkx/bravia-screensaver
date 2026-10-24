@@ -32,11 +32,20 @@ enum class ScaleMode {
     ZOOM_SCROLL_FILL,
 }
 
+enum class Shuffle {
+    /** Shares in config order, each sorted by name. */
+    OFF,
+    /** All images of all shares mixed. */
+    ALL,
+    /** Shares in random order, each one's images shuffled and shown in full before the next share. */
+    FOLDER,
+}
+
 data class Config(
     val shares: List<Share>,
     val intervalSeconds: Long = 20,
     val recursive: Boolean = false,
-    val shuffle: Boolean = true,
+    val shuffle: Shuffle = Shuffle.FOLDER,
     val scaleMode: ScaleMode = ScaleMode.ZOOM_SCROLL_FILL,
     /** Share of the interval the whole image is shown before zooming in ([ScaleMode.ZOOM_SCROLL_FILL]). */
     val zoomTimeRatio: Double = 0.25,
@@ -70,7 +79,11 @@ data class Config(
                 shares = shares,
                 intervalSeconds = optional("intervalSeconds")?.toLongOrNull()?.coerceAtLeast(3) ?: 20,
                 recursive = optional("recursive")?.toBoolean() ?: false,
-                shuffle = optional("shuffle")?.toBoolean() ?: true,
+                shuffle = when (optional("shuffle")?.lowercase()) {
+                    "true" -> Shuffle.ALL
+                    "false" -> Shuffle.OFF
+                    else -> Shuffle.FOLDER
+                },
                 scaleMode = when (optional("scaleMode")?.lowercase()) {
                     "fill" -> ScaleMode.FILL
                     "fit" -> ScaleMode.FIT
