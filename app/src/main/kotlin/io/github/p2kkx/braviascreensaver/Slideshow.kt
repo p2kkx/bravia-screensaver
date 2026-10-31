@@ -25,11 +25,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 
 private const val TAG = "BraviaScreensaver"
 private const val FADE_MS = 1500L
 private const val ZOOM_MS = 2500L
 private const val RETRY_MS = 60_000L
+/** Share of images that pan top to bottom; the rest pan the other way. */
+private const val TOP_TO_BOTTOM_SHARE = 0.93f
 
 /** Full-screen crossfading slideshow of the configured Nextcloud shares; shared by the dream and the launcher activity. */
 class Slideshow(private val context: Context) {
@@ -235,6 +238,8 @@ class Slideshow(private val context: Context) {
         // Pan ends before the next crossfade starts.
         val scrollMs = (intervalMs - holdMs - zoomMs - FADE_MS).coerceAtLeast(1)
         val ease = AccelerateDecelerateInterpolator()
+        // 93 % of the images pan top to bottom (left to right), the rest the other way round.
+        val reverse = Random.nextFloat() >= TOP_TO_BOTTOM_SHARE
 
         target.scaleType = ImageView.ScaleType.MATRIX
         val matrix = Matrix()
@@ -247,7 +252,9 @@ class Slideshow(private val context: Context) {
             val scroll = ease.getInterpolation(((elapsedMs - holdMs - zoomMs).toFloat() / scrollMs).coerceIn(0f, 1f))
             val scale = fitScale + (fillScale - fitScale) * zoom
             matrix.setScale(scale, scale)
-            matrix.postTranslate(fitX * (1 - zoom) - overflowX * scroll, fitY * (1 - zoom) - overflowY * scroll)
+            // Reversed: the zoom ends at the far edge (offset grows with the zoom), then slides back.
+            val offset = if (reverse) zoom * (1 - scroll) else scroll
+            matrix.postTranslate(fitX * (1 - zoom) - overflowX * offset, fitY * (1 - zoom) - overflowY * offset)
             target.imageMatrix = matrix
         }
         apply(0)
