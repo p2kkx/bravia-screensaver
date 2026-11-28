@@ -66,3 +66,11 @@ To undo: `adb shell settings put secure screensaver_components com.google.androi
 | `minVideoSeconds` / `maxVideoSeconds` | 0 / 60 | Only videos with a length in this range are shown, others are skipped |
 | `videoSound` | false | Play video sound (muted otherwise) |
 | `shares` | | List of `url`, optional `password` (quoted), optional `folder: X` or `folders: [X, Y]` – see `shuffle` for how they are combined |
+
+## Licence and credits
+
+Licensed under the [MIT licence](LICENSE).
+
+- **Nextcloud:** the screensaver reads public share links through the Nextcloud WebDAV interface (`public.php/dav`). Nextcloud is a trademark of Nextcloud GmbH; this project is not affiliated with it.
+- **Libraries** (Apache-2.0 unless noted): AndroidX Media3 / ExoPlayer, AndroidX ExifInterface, OkHttp, kotlinx.coroutines, SnakeYAML Engine; JUnit (EPL-1.0, tests only).
+- Sony and Bravia are trademarks of Sony Group Corporation.
